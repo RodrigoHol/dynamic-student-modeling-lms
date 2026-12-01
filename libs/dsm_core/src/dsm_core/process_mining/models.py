@@ -3,29 +3,17 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from dsm_common.schemas import DfgEdge, DfgGraphDocument, DfgNode, NodeKind
+from dsm_common.schemas import (
+    END_NODE,
+    START_NODE,
+    DfgEdge,
+    DfgGraphDocument,
+    DfgNode,
+    NodeKind,
+    format_hle_label,
+)
 
-START_NODE = "START"
-END_NODE = "END"
 BOUNDARY_NODES: frozenset[str] = frozenset({START_NODE, END_NODE})
-
-HLE_LABELS: dict[str, str] = {
-    START_NODE: "Inicio",
-    END_NODE: "Fin",
-    "ACCESO_CURSO": "Acceso al curso",
-    "CONSULTA_RECURSO": "Consulta de recurso",
-    "PARTICIPACION_FORO": "Participación en foro",
-    "ENVIO_TAREA": "Envío de tarea",
-    "INTENTO_CUESTIONARIO": "Intento de cuestionario",
-    "REVISION_RETROALIMENTACION": "Revisión de retroalimentación",
-    "OTRO": "Otra actividad",
-}
-
-
-def format_hle_label(code: str) -> str:
-    if code in HLE_LABELS:
-        return HLE_LABELS[code]
-    return code.replace("_", " ").capitalize()
 
 
 def node_kind(code: str) -> NodeKind:

@@ -119,7 +119,7 @@ docker compose -f deploy/docker-compose.yml ps
 docker exec dsm-neo4j cypher-shell -u neo4j -p dsm_neo4j_pass -f /init/constraints.cypher
 
 # Detener contenedores (añade -v para borrar también los volúmenes)
-docker compose -f deploy/docker-compose.yml down
+docker compose -f deploy/docker-compose.yml --profile observability --profile tools --profile replay down
 ```
 
 ### 3. Generar y reproducir un curso sintético (`dsm-replayer`)
@@ -128,6 +128,16 @@ docker compose -f deploy/docker-compose.yml down
 .\.venv\Scripts\dsm-replayer.exe generate data/synthetic/synthetic_course_5000.jsonl --target-events 5000 --students 50 --weeks 8 --seed 42
 .\.venv\Scripts\dsm-replayer.exe replay data/synthetic/synthetic_course_5000.jsonl --speed max
 ```
+
+### 4. Optimización de recursos (RAM, CPU y disco en Windows / WSL2)
+
+- **Imágenes multi-stage y límites por servicio:** Todos los servicios Python y el dashboard `C8` usan `Dockerfile` multi-stage sin caché ni herramientas de compilación en runtime, rotación de logs (`10m` × 2 archivos) y límites explícitos de RAM/CPU en [deploy/docker-compose.yml](./deploy/docker-compose.yml) (total base ~2.7 GB asignados entre Kafka, bases de datos y microservicios).
+- **Perfiles opcionales:** `prometheus` y `grafana` pertenecen al perfil `observability`, y `redpanda-console` al perfil `tools`. Si necesitas levantarlos manualmente:
+  ```powershell
+  docker compose -f deploy/docker-compose.yml --profile observability --profile tools up -d
+  ```
+- **Limpieza de artefactos locales:** Ejecuta `powershell -ExecutionPolicy Bypass -File scripts\cleanup_local.ps1` (añade `-PruneDocker` cuando Docker Desktop esté activo para limpiar caché de builds e imágenes huérfanas sin borrar ningún `.md`).
+- **Tope global en Windows (`.wslconfig`):** Crea `%USERPROFILE%\.wslconfig` para limitar la memoria de WSL2 (p. ej. `memory=4GB`, `processors=4`, `swap=1GB`) y compacta `docker_data.vhdx` con `wsl --shutdown` + `Optimize-VHD` tras limpiezas grandes.
 
 ---
 

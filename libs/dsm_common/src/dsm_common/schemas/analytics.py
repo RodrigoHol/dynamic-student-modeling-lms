@@ -164,6 +164,28 @@ class ClusterAssignmentMessage(BaseModel):
 NodeKind = Literal["activity", "boundary"]
 GraphScope = Literal["student", "cluster"]
 
+START_NODE = "START"
+END_NODE = "END"
+
+HLE_LABELS: dict[str, str] = {
+    START_NODE: "Inicio",
+    END_NODE: "Fin",
+    "ACCESO_CURSO": "Acceso al curso",
+    "CONSULTA_RECURSO": "Consulta de recurso",
+    "PARTICIPACION_FORO": "Participación en foro",
+    "ENVIO_TAREA": "Envío de tarea",
+    "INTENTO_CUESTIONARIO": "Intento de cuestionario",
+    "REVISION_RETROALIMENTACION": "Revisión de retroalimentación",
+    "OTRO": "Otra actividad",
+}
+
+
+def format_hle_label(code: str) -> str:
+    """Devuelve la etiqueta legible en español para un código HLE o nodo frontera."""
+    if code in HLE_LABELS:
+        return HLE_LABELS[code]
+    return code.replace("_", " ").capitalize()
+
 
 class DfgNode(BaseModel):
     code: str = Field(..., min_length=1)

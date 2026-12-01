@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import signal
 from typing import Any
 
 from aiokafka import AIOKafkaConsumer
@@ -10,6 +9,7 @@ from aiokafka import AIOKafkaConsumer
 from dsm_common.config import load_process_mining_config
 from dsm_common.messaging import KafkaEventProducer, Topics
 from dsm_common.observability import start_observability_server
+from dsm_common.runtime import decode_json_payload, install_signal_handlers
 from dsm_common.storage import Neo4jGraphRepository
 from dsm_core.process_mining import ProcessMiningEngine
 from dsm_process_mining.config import ProcessMiningServiceSettings
@@ -19,12 +19,6 @@ from dsm_process_mining.processor import ProcessMiningServiceProcessor
 def build_engine(settings: ProcessMiningServiceSettings) -> ProcessMiningEngine:
     config = load_process_mining_config(settings.config_dir / "process_mining.yaml")
     return ProcessMiningEngine(config)
-
-
-def _decode_json_payload(raw_bytes: bytes | None) -> Any:
-    if raw_bytes is None:
-        return None
-    return json.loads(raw_bytes.decode("utf-8"))
 
 
 async def run_service(
@@ -65,7 +59,7 @@ async def run_service(
             for tp, records in batches.items():
                 for record in records:
                     try:
-                        payload = _decode_json_payload(record.value)
+                        payload = decode_json_payload(record.value)
                     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
                         raw_repr = (
                             record.value.decode("utf-8", errors="replace")
@@ -73,7 +67,7 @@ async def run_service(
                             else record.value
                         )
                         kind = "trace" if tp.topic == Topics.TRACES else "assignment"
-                        await processor._send_to_dlq(
+                        await processor.send_to_dlq(
                             {"raw_value": raw_repr},
                             f"JSON inválido en {tp.topic}: {exc}",
                             kind=kind,
@@ -92,17 +86,6 @@ async def run_service(
         await repository.close()
 
 
-def _install_signal_handlers(
-    loop: asyncio.AbstractEventLoop,
-    stop_event: asyncio.Event,
-) -> None:
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        try:
-            loop.add_signal_handler(sig, stop_event.set)
-        except NotImplementedError:
-            signal.signal(sig, lambda *_args: stop_event.set())
-
-
 def main_async(settings: ProcessMiningServiceSettings | None = None) -> None:
     cfg = settings or ProcessMiningServiceSettings()
     server = start_observability_server(
@@ -113,7 +96,7 @@ def main_async(settings: ProcessMiningServiceSettings | None = None) -> None:
 
     async def _runner() -> None:
         stop_event = asyncio.Event()
-        _install_signal_handlers(asyncio.get_running_loop(), stop_event)
+        install_signal_handlers(asyncio.get_running_loop(), stop_event)
         await run_service(cfg, stop_event=stop_event)
 
     try:

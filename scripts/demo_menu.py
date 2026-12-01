@@ -42,7 +42,18 @@ def stage_0_clean_all(*, auto_yes: bool = False) -> None:
         if answer not in {"s", "si", "sí", "y", "yes"}:
             print("Operación cancelada por el usuario.")
             return
-    run_cmd(compose_cmd("down", "-v"))
+    run_cmd(
+        compose_cmd(
+            "--profile",
+            "observability",
+            "--profile",
+            "tools",
+            "--profile",
+            "replay",
+            "down",
+            "-v",
+        )
+    )
     print("Limpieza completa finalizada.")
 
 
@@ -60,7 +71,17 @@ def stage_1_env_and_tests() -> None:
 
 def stage_9_stop_stack() -> None:
     print_header("ETAPA 9 — Apagar stack Docker (conservando volúmenes)")
-    run_cmd(compose_cmd("down"))
+    run_cmd(
+        compose_cmd(
+            "--profile",
+            "observability",
+            "--profile",
+            "tools",
+            "--profile",
+            "replay",
+            "down",
+        )
+    )
     print("Contenedores detenidos.")
 
 

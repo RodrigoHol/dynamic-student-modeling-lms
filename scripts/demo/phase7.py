@@ -14,6 +14,7 @@ from demo.runner import (
     PROMETHEUS_URL,
     REPLAYER_BIN,
     REPO_ROOT,
+    compose_cmd,
     print_header,
     run_cmd,
 )
@@ -76,6 +77,7 @@ def verify_phase7(settings: AppSettings) -> None:
     print_header(
         "ETAPA 8 — Comprobación de Fase 7 (C9 Experiment Runner + C10 Prometheus/Grafana)"
     )
+    run_cmd(compose_cmd("--profile", "observability", "up", "-d"))
     asyncio.run(_wait_for_observability())
 
     run_cmd(

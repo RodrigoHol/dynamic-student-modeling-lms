@@ -9,6 +9,18 @@ export default defineConfig({
       "@": fileURLToPath(new URL("./src", import.meta.url)),
     },
   },
+  build: {
+    sourcemap: false,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          "vendor-echarts": ["echarts", "vue-echarts"],
+          "vendor-graph": ["cytoscape", "cytoscape-dagre", "dagre"],
+          "vendor-ui": ["primevue", "@primeuix/themes"],
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: {

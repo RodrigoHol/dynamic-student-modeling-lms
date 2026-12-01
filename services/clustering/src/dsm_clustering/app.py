@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import signal
 from typing import Any
 
 from aiokafka import AIOKafkaConsumer
@@ -12,6 +11,7 @@ from dsm_clustering.processor import ClusteringServiceProcessor
 from dsm_common.config import load_clustering_config
 from dsm_common.messaging import KafkaEventProducer, Topics
 from dsm_common.observability import start_observability_server
+from dsm_common.runtime import decode_json_payload, install_signal_handlers
 from dsm_common.storage import MongoProfileRepository
 from dsm_core.clustering import ClusteringEngine
 
@@ -19,12 +19,6 @@ from dsm_core.clustering import ClusteringEngine
 def build_engine(settings: ClusteringServiceSettings) -> ClusteringEngine:
     config = load_clustering_config(settings.config_dir / "clustering.yaml")
     return ClusteringEngine(config)
-
-
-def _decode_json_payload(raw_bytes: bytes | None) -> Any:
-    if raw_bytes is None:
-        return None
-    return json.loads(raw_bytes.decode("utf-8"))
 
 
 async def run_service(
@@ -53,38 +47,30 @@ async def run_service(
             batches = await consumer.getmany(timeout_ms=1000)
             if not batches:
                 continue
+            batch_payloads: list[Any] = []
             for records in batches.values():
                 for record in records:
                     try:
-                        payload = _decode_json_payload(record.value)
+                        payload = decode_json_payload(record.value)
                     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
                         raw_repr = (
                             record.value.decode("utf-8", errors="replace")
                             if isinstance(record.value, bytes)
                             else record.value
                         )
-                        await processor._send_to_dlq(
+                        await processor.send_to_dlq(
                             {"raw_value": raw_repr},
                             f"JSON inválido en analytics.features: {exc}",
                         )
                         continue
-                    await processor.handle_raw_payload(payload)
+                    batch_payloads.append(payload)
+            if batch_payloads:
+                await processor.process_batch(batch_payloads)
             await consumer.commit()
     finally:
         await consumer.stop()
         await producer.stop()
         await repository.close()
-
-
-def _install_signal_handlers(
-    loop: asyncio.AbstractEventLoop,
-    stop_event: asyncio.Event,
-) -> None:
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        try:
-            loop.add_signal_handler(sig, stop_event.set)
-        except NotImplementedError:
-            signal.signal(sig, lambda *_args: stop_event.set())
 
 
 def main_async(settings: ClusteringServiceSettings | None = None) -> None:
@@ -97,7 +83,7 @@ def main_async(settings: ClusteringServiceSettings | None = None) -> None:
 
     async def _runner() -> None:
         stop_event = asyncio.Event()
-        _install_signal_handlers(asyncio.get_running_loop(), stop_event)
+        install_signal_handlers(asyncio.get_running_loop(), stop_event)
         await run_service(cfg, stop_event=stop_event)
 
     try:

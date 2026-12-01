@@ -1,4 +1,7 @@
 from dsm_common.schemas.analytics import (
+    END_NODE,
+    HLE_LABELS,
+    START_NODE,
     ClusterAssignmentMessage,
     ClusteringResultMeta,
     ClusterSnapshotDocument,
@@ -14,6 +17,7 @@ from dsm_common.schemas.analytics import (
     StudentProfileDocument,
     TraceEventItem,
     TraceMessage,
+    format_hle_label,
 )
 from dsm_common.schemas.events import (
     CanonicalEvent,
@@ -28,6 +32,9 @@ from dsm_common.schemas.events import (
 )
 
 __all__ = [
+    "END_NODE",
+    "HLE_LABELS",
+    "START_NODE",
     "CanonicalEvent",
     "ClusterAssignmentMessage",
     "ClusterSnapshotDocument",
@@ -51,5 +58,6 @@ __all__ = [
     "StudentProfileDocument",
     "TraceEventItem",
     "TraceMessage",
+    "format_hle_label",
     "make_dlq_event",
 ]

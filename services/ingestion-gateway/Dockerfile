@@ -1,6 +1,9 @@
-FROM python:3.12-slim
+FROM python:3.12-slim AS builder
 
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.6 /uv /bin/uv
+
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy
 
 WORKDIR /app
 
@@ -15,14 +18,29 @@ COPY services/process-mining/pyproject.toml services/process-mining/pyproject.to
 COPY services/query-api/pyproject.toml services/query-api/pyproject.toml
 COPY experiments/pyproject.toml experiments/pyproject.toml
 
-RUN uv sync --frozen --package dsm-ingestion-gateway --no-install-workspace --no-dev
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --package dsm-ingestion-gateway --no-install-workspace --no-dev --no-editable
 
-COPY libs/dsm_common libs/dsm_common
-COPY services/ingestion-gateway services/ingestion-gateway
+COPY libs/dsm_common/src libs/dsm_common/src
+COPY services/ingestion-gateway/src services/ingestion-gateway/src
 
-RUN uv sync --frozen --package dsm-ingestion-gateway --no-dev
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --package dsm-ingestion-gateway --no-dev --no-editable
 
-ENV PATH="/app/.venv/bin:$PATH"
+
+FROM python:3.12-slim AS runtime
+
+RUN useradd --system --no-create-home --uid 10001 dsm
+
+WORKDIR /app
+
+COPY --from=builder --chown=dsm:dsm /app/.venv /app/.venv
+
+ENV PATH="/app/.venv/bin:$PATH" \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+USER dsm
 
 EXPOSE 8000
 

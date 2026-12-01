@@ -9,3 +9,13 @@ data/
 docs/
 experiments/results/
 tests/
+services/*/tests/
+libs/*/tests/
+experiments/tests/
+scripts/
+deploy/
+.env
+.env.*
+*.log
+*.tmp
+*.bak

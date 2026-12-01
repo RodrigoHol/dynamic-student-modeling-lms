@@ -52,7 +52,7 @@ class ProcessMiningServiceProcessor:
         self._repository = repository
         self._producer = producer
 
-    async def _send_to_dlq(
+    async def send_to_dlq(
         self,
         raw_payload: Any,
         reason: str,
@@ -125,7 +125,7 @@ class ProcessMiningServiceProcessor:
         started = perf_counter()
         try:
             if not isinstance(raw_payload, dict):
-                await self._send_to_dlq(
+                await self.send_to_dlq(
                     raw_payload,
                     "El mensaje en analytics.traces debe ser un objeto JSON.",
                     kind="trace",
@@ -136,7 +136,7 @@ class ProcessMiningServiceProcessor:
             try:
                 msg = TraceMessage.model_validate(raw_payload)
             except ValidationError as exc:
-                await self._send_to_dlq(
+                await self.send_to_dlq(
                     raw_payload,
                     f"TraceMessage inválido: {exc}",
                     kind="trace",
@@ -160,7 +160,7 @@ class ProcessMiningServiceProcessor:
         started = perf_counter()
         try:
             if not isinstance(raw_payload, dict):
-                await self._send_to_dlq(
+                await self.send_to_dlq(
                     raw_payload,
                     "El mensaje en analytics.assignments debe ser un objeto JSON.",
                     kind="assignment",
@@ -171,7 +171,7 @@ class ProcessMiningServiceProcessor:
             try:
                 msg = ClusterAssignmentMessage.model_validate(raw_payload)
             except ValidationError as exc:
-                await self._send_to_dlq(
+                await self.send_to_dlq(
                     raw_payload,
                     f"ClusterAssignmentMessage inválido: {exc}",
                     kind="assignment",

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter
 
+import numpy as np
 from sklearn.cluster import KMeans
 from sklearn.preprocessing import StandardScaler
 
@@ -115,9 +116,14 @@ def run_batch_kmeans_window(
     else:
         matrix, _ = features_to_matrix(feature_dicts)
         scaled = StandardScaler().fit_transform(matrix) if matrix.shape[1] > 0 else matrix
-        k = min(max(2, n_clusters), len(feature_dicts) - 1) if len(feature_dicts) >= 3 else 2
-        model = KMeans(n_clusters=k, random_state=seed, n_init="auto")
-        labels = [int(lbl) for lbl in model.fit_predict(scaled)]
+        unique_rows = len(np.unique(scaled, axis=0)) if scaled.shape[1] > 0 else 1
+        if unique_rows < 2:
+            labels = [0] * len(feature_dicts)
+        else:
+            k = min(max(2, n_clusters), unique_rows, len(feature_dicts) - 1)
+            k = max(2, min(k, unique_rows))
+            model = KMeans(n_clusters=k, random_state=seed, n_init="auto")
+            labels = [int(lbl) for lbl in model.fit_predict(scaled)]
 
     student_labels = dict(zip(students, labels, strict=True))
     silhouette = compute_silhouette(feature_dicts, labels, scale=True)

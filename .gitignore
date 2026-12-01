@@ -13,3 +13,8 @@ data/raw/*
 data/synthetic/*
 !data/synthetic/README.md
 .AGENTS.md
+*.log
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db

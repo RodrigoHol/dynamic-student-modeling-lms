@@ -21,12 +21,18 @@ class ConnectionManager:
     def __init__(self) -> None:
         self._channels: dict[str, set[WebSocket]] = defaultdict(set)
         self._lock = asyncio.Lock()
+        self._total_connections = 0
+
+    @property
+    def has_connections(self) -> bool:
+        return self._total_connections > 0
 
     async def connect(self, websocket: WebSocket, channel: str = "*") -> None:
         await websocket.accept()
         async with self._lock:
             self._channels[channel].add(websocket)
-            total = sum(len(clients) for clients in self._channels.values())
+            self._total_connections = sum(len(clients) for clients in self._channels.values())
+            total = self._total_connections
         QUERY_WS_CONNECTIONS.set(total)
 
     async def disconnect(self, websocket: WebSocket, channel: str = "*") -> None:
@@ -36,22 +42,40 @@ class ConnectionManager:
                 clients.discard(websocket)
                 if not clients:
                     del self._channels[channel]
-            total = sum(len(c) for c in self._channels.values())
+            self._total_connections = sum(len(c) for c in self._channels.values())
+            total = self._total_connections
         QUERY_WS_CONNECTIONS.set(total)
 
     async def broadcast_update(self, event: WsWindowUpdateEvent) -> int:
         payload = event.model_dump(mode="json")
         async with self._lock:
-            targets = list(self._channels.get(event.run_id, set())) + list(
-                self._channels.get("*", set())
-            )
+            targets: list[tuple[str, WebSocket]] = [
+                (event.run_id, ws) for ws in self._channels.get(event.run_id, ())
+            ] + [("*", ws) for ws in self._channels.get("*", ())]
+
+        if not targets:
+            return 0
+
         sent = 0
-        for ws in targets:
+        dead: list[tuple[str, WebSocket]] = []
+        for channel, ws in targets:
             try:
                 await ws.send_json(payload)
                 sent += 1
             except Exception:
-                continue
+                dead.append((channel, ws))
+
+        if dead:
+            async with self._lock:
+                for channel, ws in dead:
+                    clients = self._channels.get(channel)
+                    if clients is not None:
+                        clients.discard(ws)
+                        if not clients:
+                            del self._channels[channel]
+                self._total_connections = sum(len(c) for c in self._channels.values())
+                total = self._total_connections
+            QUERY_WS_CONNECTIONS.set(total)
         return sent
 
 
@@ -85,7 +109,7 @@ class KafkaAssignmentsWsBridge:
         try:
             while not self._stop_event.is_set():
                 batches = await consumer.getmany(timeout_ms=1000)
-                if not batches:
+                if not batches or not self._manager.has_connections:
                     continue
                 for records in batches.values():
                     for record in records:

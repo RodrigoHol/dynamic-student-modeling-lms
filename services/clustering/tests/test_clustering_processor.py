@@ -92,3 +92,45 @@ async def test_clustering_service_switches_to_dbstream_via_config_only() -> None
     settings = ClusteringServiceSettings()
     assert settings.clustering_metrics_port == 8005
     await producer.stop()
+
+
+async def test_clustering_process_batch_coalesces_snapshots() -> None:
+    class _CountingRepo(InMemoryProfileRepository):
+        def __init__(self) -> None:
+            super().__init__()
+            self.profile_batch_calls = 0
+            self.snapshot_batch_calls = 0
+            self.snapshots_written = 0
+
+        async def upsert_profiles_batch(self, profiles) -> None:  # type: ignore[override]
+            self.profile_batch_calls += 1
+            await super().upsert_profiles_batch(profiles)
+
+        async def upsert_snapshots_batch(self, snapshots) -> None:  # type: ignore[override]
+            self.snapshot_batch_calls += 1
+            self.snapshots_written += len(snapshots)
+            await super().upsert_snapshots_batch(snapshots)
+
+    cfg = load_clustering_config(REPO_ROOT / "config" / "clustering.yaml")
+    engine = ClusteringEngine(cfg)
+    repo = _CountingRepo()
+    producer = InMemoryEventProducer()
+    await producer.start()
+
+    processor = ClusteringServiceProcessor(engine, repo, producer)
+    processed = await processor.process_batch(
+        [
+            _make_payload("usr_1", "2024-W36", 20.0, 0.8),
+            _make_payload("usr_2", "2024-W36", 15.0, 0.7),
+            _make_payload("usr_3", "2024-W36", 4.0, 0.2),
+        ]
+    )
+
+    assert processed == 3
+    assert repo.profile_batch_calls == 1
+    assert repo.snapshot_batch_calls == 1
+    assert repo.snapshots_written == 1
+    assert len(repo.profiles) == 3
+    assert len(repo.snapshots) == 1
+    assert len(producer.messages) == 3
+    await producer.stop()

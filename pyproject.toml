@@ -54,7 +54,7 @@ known-first-party = [
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 filterwarnings = [
-    "ignore:The httpx module is deprecated.*:Warning",
+    "ignore:.*httpx.*deprecated.*:Warning",
 ]
 testpaths = [
     "libs/dsm_common/tests",

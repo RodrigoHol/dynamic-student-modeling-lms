@@ -17,6 +17,7 @@ from dsm_common.schemas import (
     GraphScope,
     NodeKind,
     StudentProfileDocument,
+    format_hle_label,
 )
 from dsm_common.storage import ExperimentMetricRecord
 from dsm_query_api.auth import build_demo_user_records
@@ -40,18 +41,6 @@ if TYPE_CHECKING:
     import asyncpg
     from neo4j import AsyncDriver
     from pymongo import AsyncMongoClient
-
-_HLE_LABELS: dict[str, str] = {
-    "START": "Inicio",
-    "END": "Fin",
-    "ACCESO_CURSO": "Acceso al curso",
-    "CONSULTA_RECURSO": "Consulta de recurso",
-    "PARTICIPACION_FORO": "Participación en foro",
-    "ENVIO_TAREA": "Envío de tarea",
-    "INTENTO_CUESTIONARIO": "Intento de cuestionario",
-    "REVISION_RETROALIMENTACION": "Revisión de retroalimentación",
-    "OTRO": "Otra actividad",
-}
 
 _NEO4J_READ_DFG_CYPHER = """
 MATCH (src)-[r:DFG {
@@ -82,7 +71,7 @@ ORDER BY freq DESC, source ASC, target ASC
 
 
 def _format_node_label(code: str) -> str:
-    return _HLE_LABELS.get(code, code.replace("_", " ").capitalize())
+    return format_hle_label(code)
 
 
 def _build_window_summaries(profiles: list[dict[str, Any]]) -> list[WindowSummary]:
@@ -504,17 +493,31 @@ class PolyglotQueryRepository(QueryRepository):
 
         mongo = await self._get_mongo()
         db = mongo[self._mongo_db]
+        agg_cursor = db["student_profiles"].aggregate(
+            [
+                {
+                    "$group": {
+                        "_id": "$run_id",
+                        "course_ids": {"$addToSet": "$course_id"},
+                    }
+                }
+            ]
+        )
+        courses_by_run: dict[str, list[str]] = {}
+        async for agg_doc in agg_cursor:
+            rid = str(agg_doc.get("_id") or "")
+            if rid:
+                courses_by_run[rid] = sorted(
+                    str(c) for c in (agg_doc.get("course_ids") or []) if c
+                )
+
         summaries: list[RunSummary] = []
         seen_run_ids: set[str] = set()
 
         for row in rows:
             run_id = row["run_id"]
             seen_run_ids.add(run_id)
-            run_courses = sorted(
-                str(c)
-                for c in await db["student_profiles"].distinct("course_id", {"run_id": run_id})
-                if c
-            )
+            run_courses = courses_by_run.get(run_id, [])
             if course_id and course_id not in run_courses:
                 continue
             grans = row["active_granularities_json"]
@@ -536,15 +539,10 @@ class PolyglotQueryRepository(QueryRepository):
                 )
             )
 
-        mongo_runs = await db["student_profiles"].distinct("run_id")
-        for run_id in sorted(str(r) for r in mongo_runs if r):
+        for run_id in sorted(courses_by_run):
             if run_id in seen_run_ids:
                 continue
-            run_courses = sorted(
-                str(c)
-                for c in await db["student_profiles"].distinct("course_id", {"run_id": run_id})
-                if c
-            )
+            run_courses = courses_by_run[run_id]
             if course_id and course_id not in run_courses:
                 continue
             summaries.append(
@@ -572,7 +570,16 @@ class PolyglotQueryRepository(QueryRepository):
             query["granularity"] = granularity
         if course_id:
             query["course_id"] = course_id
-        profiles = await db["student_profiles"].find(query).to_list(length=None)
+        projection = {
+            "_id": 0,
+            "granularity": 1,
+            "window_id": 1,
+            "window_start": 1,
+            "window_end": 1,
+            "clustering.cluster_id": 1,
+            "clustering.transition_detected": 1,
+        }
+        profiles = await db["student_profiles"].find(query, projection).to_list(length=None)
         return _build_window_summaries(profiles)
 
     async def get_cluster_evolution(
@@ -587,8 +594,19 @@ class PolyglotQueryRepository(QueryRepository):
         query: dict[str, Any] = {"run_id": run_id, "granularity": granularity}
         if course_id:
             query["course_id"] = course_id
-        profiles = await db["student_profiles"].find(query).to_list(length=None)
-        snapshots = await db["cluster_snapshots"].find(query).to_list(length=None)
+        profile_proj = {
+            "_id": 0,
+            "course_id": 1,
+            "student_id": 1,
+            "window_id": 1,
+            "window_start": 1,
+            "window_end": 1,
+            "clustering.cluster_id": 1,
+            "clustering.transition_detected": 1,
+        }
+        snapshot_proj = {"_id": 0, "window_id": 1, "centroids": 1}
+        profiles = await db["student_profiles"].find(query, profile_proj).to_list(length=None)
+        snapshots = await db["cluster_snapshots"].find(query, snapshot_proj).to_list(length=None)
         return build_cluster_evolution(
             run_id=run_id,
             granularity=granularity,
@@ -616,7 +634,15 @@ class PolyglotQueryRepository(QueryRepository):
         }
         if course_id:
             query["course_id"] = course_id
-        docs = await db["student_profiles"].find(query).to_list(length=None)
+        projection = {
+            "_id": 0,
+            "student_id": 1,
+            "window_id": 1,
+            "window_start": 1,
+            "clustering.cluster_id": 1,
+            "clustering.transition_detected": 1,
+        }
+        docs = await db["student_profiles"].find(query, projection).to_list(length=None)
         items = [
             ClusterStudentItem(
                 student_id=doc["student_id"],
@@ -648,7 +674,15 @@ class PolyglotQueryRepository(QueryRepository):
         query: dict[str, Any] = {"run_id": run_id, "granularity": granularity}
         if course_id:
             query["course_id"] = course_id
-        docs = await db["student_profiles"].find(query).to_list(length=None)
+        projection = {
+            "_id": 0,
+            "student_id": 1,
+            "window_id": 1,
+            "window_start": 1,
+            "clustering.cluster_id": 1,
+            "clustering.transition_detected": 1,
+        }
+        docs = await db["student_profiles"].find(query, projection).to_list(length=None)
         by_student: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for doc in docs:
             by_student[str(doc["student_id"])].append(doc)

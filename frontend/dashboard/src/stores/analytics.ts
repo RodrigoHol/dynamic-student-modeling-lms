@@ -1,4 +1,4 @@
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { defineStore } from "pinia";
 import { apiClient, buildWebSocketUrl } from "@/api/client";
 import { useAuthStore } from "@/stores/auth";
@@ -34,12 +34,17 @@ export const useAnalyticsStore = defineStore("analytics", () => {
   const clusterDfg = ref<DfgGraphResponse | null>(null);
   const studentTimeline = ref<StudentTimelineResponse | null>(null);
   const studentDfg = ref<DfgGraphResponse | null>(null);
+  const studentClusterDfg = ref<DfgGraphResponse | null>(null);
   const metrics = ref<ExperimentMetricRecord[]>([]);
 
   const loading = ref(false);
   const error = ref<string | null>(null);
   const wsConnected = ref(false);
   const lastLiveEvent = ref<WsWindowUpdateEvent | null>(null);
+
+  const selectedRun = computed(
+    () => runs.value.find((r) => r.run_id === selectedRunId.value) ?? null,
+  );
 
   let socket: WebSocket | null = null;
   let refreshTimer: number | null = null;
@@ -130,6 +135,7 @@ export const useAnalyticsStore = defineStore("analytics", () => {
         clusterDfg.value = null;
         studentTimeline.value = null;
         studentDfg.value = null;
+        studentClusterDfg.value = null;
       }
     } catch (err) {
       error.value = err instanceof Error ? err.message : "Error actualizando vista analítica";
@@ -202,9 +208,10 @@ export const useAnalyticsStore = defineStore("analytics", () => {
           : Promise.resolve(null),
       ]);
       studentDfg.value = sDfg;
-      if (cDfg) {
-        clusterDfg.value = cDfg;
-      }
+      studentClusterDfg.value = cDfg;
+    } else {
+      studentDfg.value = null;
+      studentClusterDfg.value = null;
     }
   }
 
@@ -258,6 +265,7 @@ export const useAnalyticsStore = defineStore("analytics", () => {
     students,
     selectedCourseId,
     selectedRunId,
+    selectedRun,
     selectedGranularity,
     selectedWindowId,
     selectedClusterId,
@@ -267,6 +275,7 @@ export const useAnalyticsStore = defineStore("analytics", () => {
     clusterDfg,
     studentTimeline,
     studentDfg,
+    studentClusterDfg,
     metrics,
     loading,
     error,

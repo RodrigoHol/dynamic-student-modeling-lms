@@ -493,7 +493,7 @@ class PolyglotQueryRepository(QueryRepository):
 
         mongo = await self._get_mongo()
         db = mongo[self._mongo_db]
-        agg_cursor = db["student_profiles"].aggregate(
+        agg_cursor = await db["student_profiles"].aggregate(
             [
                 {
                     "$group": {

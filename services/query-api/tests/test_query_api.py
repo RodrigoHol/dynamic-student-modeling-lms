@@ -22,7 +22,7 @@ from dsm_common.schemas import (
 from dsm_common.storage import ExperimentMetricRecord
 from dsm_query_api.config import QueryApiSettings
 from dsm_query_api.main import create_app
-from dsm_query_api.repositories import InMemoryQueryRepository
+from dsm_query_api.repositories import InMemoryQueryRepository, PolyglotQueryRepository
 from dsm_query_api.schemas import CourseSummary, RunSummary, WsWindowUpdateEvent
 
 
@@ -341,3 +341,72 @@ def test_websocket_broadcasts_window_update() -> None:
         received = ws.receive_json()
         assert received["type"] == "window_updated"
         assert received["window_id"] == "2024-W38"
+
+
+@pytest.mark.asyncio
+async def test_polyglot_list_runs_awaits_mongo_aggregate() -> None:
+    class _FakePgConn:
+        async def fetch(self, _sql: str) -> list[dict]:
+            return [
+                {
+                    "run_id": "run_pg_1",
+                    "mode": "stream",
+                    "status": "completed",
+                    "source_dataset": "sample.jsonl",
+                    "speed_factor": "max",
+                    "events_processed": 100,
+                    "started_at": datetime(2026, 11, 28, 10, 0, tzinfo=UTC),
+                    "finished_at": datetime(2026, 11, 28, 10, 1, tzinfo=UTC),
+                    "clustering_algorithm": "denstream",
+                    "active_granularities_json": ["weekly"],
+                }
+            ]
+
+    class _AcquireCtx:
+        async def __aenter__(self) -> _FakePgConn:
+            return _FakePgConn()
+
+        async def __aexit__(self, *_args: object) -> None:
+            return None
+
+    class _FakePgPool:
+        def acquire(self) -> _AcquireCtx:
+            return _AcquireCtx()
+
+    class _AsyncCursor:
+        def __init__(self, docs: list[dict]) -> None:
+            self._docs = iter(docs)
+
+        def __aiter__(self) -> _AsyncCursor:
+            return self
+
+        async def __anext__(self) -> dict:
+            try:
+                return next(self._docs)
+            except StopIteration as exc:
+                raise StopAsyncIteration from exc
+
+    class _FakeCollection:
+        async def aggregate(self, _pipeline: list[dict]) -> _AsyncCursor:
+            return _AsyncCursor(
+                [
+                    {"_id": "run_pg_1", "course_ids": ["course_105"]},
+                    {"_id": "run_mongo_only", "course_ids": ["course_200"]},
+                ]
+            )
+
+    repo = PolyglotQueryRepository(
+        postgres_dsn="postgresql://unused",
+        mongo_uri="mongodb://unused",
+        mongo_db="dsm_lms",
+        neo4j_uri="bolt://unused",
+        neo4j_user="neo4j",
+        neo4j_password="secret",
+    )
+    repo._pg_pool = _FakePgPool()  # type: ignore[assignment]
+    repo._mongo_client = {"dsm_lms": {"student_profiles": _FakeCollection()}}  # type: ignore[assignment]
+
+    runs = await repo.list_runs()
+    by_id = {r.run_id: r for r in runs}
+    assert by_id["run_pg_1"].course_ids == ["course_105"]
+    assert by_id["run_mongo_only"].course_ids == ["course_200"]
